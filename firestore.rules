@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'harishparvathojula724@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStringList(listVal, minLen, maxLen, itemMax) {
+      return listVal is list
+        && listVal.size() >= minLen
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= itemMax));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'location', 'plotSize', 'price', 'priceNumeric',
+          'description', 'availability', 'featured', 'isLatestProject',
+          'images', 'highlights', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'location', 'plotSize', 'price', 'priceNumeric',
+          'description', 'availability', 'featured', 'isLatestProject',
+          'images', 'highlights', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.category in ['Open Plots', 'Open Lands', 'Residential Flats']
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 160
+        && data.plotSize is string && data.plotSize.size() >= 1 && data.plotSize.size() <= 80
+        && data.price is string && data.price.size() >= 1 && data.price.size() <= 60
+        && data.priceNumeric is number && data.priceNumeric >= 0
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.availability in ['Available', 'Limited Units', 'Sold Out']
+        && data.featured is bool
+        && data.isLatestProject is bool
+        && isValidStringList(data.images, 1, 8, 1000)
+        && isValidStringList(data.highlights, 0, 8, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+          'customerName', 'phone', 'email', 'propertyId', 'propertyInterest',
+          'message', 'status', 'isReadByAdmin', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerName', 'phone', 'email', 'propertyId', 'propertyInterest',
+          'message', 'status', 'isReadByAdmin', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 16 && data.phone.matches('^[0-9+\\-\\s]{10,16}$')
+        && data.email is string && data.email.size() <= 120
+        && data.propertyId is string && data.propertyId.size() <= 128
+        && data.propertyInterest is string && data.propertyInterest.size() >= 2 && data.propertyInterest.size() <= 160
+        && data.message is string && data.message.size() <= 1000
+        && data.status in ['New', 'Contacted', 'Site Visit Scheduled', 'Closed']
+        && data.isReadByAdmin is bool
+        && data.adminNotes is string && data.adminNotes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection: Properties (Public Catalog, Admin-Managed) ---
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(propertyId)
+        && isValidProperty(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(propertyId)
+        && isValidProperty(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          // Action: Quick Price or Availability Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['price', 'priceNumeric', 'availability', 'updatedAt', 'updatedBy'])
+          ||
+          // Action: Full Property Edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'location', 'plotSize', 'price', 'priceNumeric',
+            'description', 'availability', 'featured', 'isLatestProject',
+            'images', 'highlights', 'updatedAt', 'updatedBy'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(propertyId) && isAdmin();
+    }
+
+    // --- Collection: Enquiries (PII Protected: Public Create, Admin-Only Read/Manage) ---
+    match /enquiries/{enquiryId} {
+      allow get: if isVerifiedUser() && isValidId(enquiryId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().status == 'New'
+        && incoming().isReadByAdmin == false
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().propertyId == ''
+          || exists(/databases/$(database)/documents/properties/$(incoming().propertyId))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (existing().status != 'Closed' || isAdmin())
+        && (
+          // Action: Status / Notification Read / Admin Notes Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isReadByAdmin', 'adminNotes', 'updatedAt'])
+          ||
+          // Action: Full Customer Info Update by Admin
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName', 'phone', 'email', 'propertyInterest', 'message',
+            'status', 'isReadByAdmin', 'adminNotes', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(enquiryId) && isAdmin();
+    }
+
+    // --- Collection: Admins (RBAC Registry) ---
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(adminId) && isValidAdmin(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+  }
+}

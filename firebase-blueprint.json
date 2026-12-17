@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "Property": {
+      "title": "Property",
+      "description": "Real estate listing for Anantha Developers & Realty (Open Plots, Open Lands, Residential Flats)",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Property or project title"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Open Plots", "Open Lands", "Residential Flats"],
+          "description": "Property category"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Locality and city in Karimnagar, Telangana"
+        },
+        "plotSize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Dimensions or area (e.g., 200 Sq. Yards, 2.5 Acres, 1,650 Sq. Ft.)"
+        },
+        "price": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display price in INR (e.g., ₹ 28,00,000)"
+        },
+        "priceNumeric": {
+          "type": "number",
+          "description": "Numeric price in INR for sorting"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000,
+          "description": "Detailed property description and amenities"
+        },
+        "availability": {
+          "type": "string",
+          "enum": ["Available", "Limited Units", "Sold Out"],
+          "description": "Current inventory status"
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the property is featured on the home page"
+        },
+        "isLatestProject": {
+          "type": "boolean",
+          "description": "Whether the property is highlighted in latest projects"
+        },
+        "images": {
+          "type": "array",
+          "description": "List of property image URLs (1 to 8)"
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Key property highlights (0 to 8)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who last updated the property"
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "location",
+        "plotSize",
+        "price",
+        "priceNumeric",
+        "description",
+        "availability",
+        "featured",
+        "isLatestProject",
+        "images",
+        "highlights",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Customer property enquiry submitted from the website",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the prospective buyer"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^[0-9+\\-\\s]{10,16}$",
+          "description": "Customer mobile number"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional customer email address"
+        },
+        "propertyId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Referenced Firestore property document ID or empty string"
+        },
+        "propertyInterest": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Name of property or category of interest"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Customer notes or preferred visit time"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Contacted", "Site Visit Scheduled", "Closed"],
+          "description": "CRM status managed by admin"
+        },
+        "isReadByAdmin": {
+          "type": "boolean",
+          "description": "Tracks unread admin notification state"
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Internal follow-up notes written by admin"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of enquiry submission"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "customerName",
+        "phone",
+        "email",
+        "propertyId",
+        "propertyInterest",
+        "message",
+        "status",
+        "isReadByAdmin",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin account record for role verification",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Verified Google email address"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin was added"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "Public real estate catalog managed exclusively by verified admins"
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Customer enquiries (PII protected: public create-only, admin read/update/delete)"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin registry managed by the super admin"
+    }
+  }
+}
